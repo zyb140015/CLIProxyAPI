@@ -395,6 +395,39 @@ func TestPatchManagementControlPanelHTMLAuthFilesHealthyFilter(t *testing.T) {
 	}
 }
 
+func TestPatchManagementControlPanelHTMLCurrentStaticAsset(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "static", "management.html"))
+	if err != nil {
+		t.Fatalf("read static management asset: %v", err)
+	}
+	got := string(patchManagementControlPanelHTML(data))
+
+	for _, want := range []string{
+		"cpaHealthyAuth=e=>",
+		"cpaRefreshQuotaAccount=async",
+		"cpaCardQuotaType=",
+		"auth_files.quota_refresh_all",
+		"E&&cpaCardQuotaType&&(0,I.jsx)",
+		"quotaState:quotaState,statusBarCache",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched static management asset missing %q", want)
+		}
+	}
+	for _, old := range []string{
+		"E&&T&&(0,I.jsx)(GS,{file:n,quotaType:T,disableControls:o})",
+		"E&&T&&(0,I.jsx)(yS,{file:n,quotaType:T,disableControls:o})",
+		"E&&T&&(0,I.jsx)(YS,{file:n,quotaType:T,disableControls:o})",
+		"T=l&&qS(n)===l?l:null,E=!!T&&!y&&!r",
+		"T=l&&xS(n)===l?l:null,E=!!T&&!y&&!r",
+		"T=l&&ZS(n)===l?l:null,E=!!T&&!y&&!r",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched static management asset still contains %q", old)
+		}
+	}
+}
+
 func TestPatchManagementControlPanelHTMLAuthFilesBatchDownload(t *testing.T) {
 	input := []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;let i=0,a=0;for(let e of r)try{let t=await B.getRaw(`/auth-files/download?name=${encodeURIComponent(e)}`,{responseType:`blob`});RS({filename:e,blob:new Blob([t.data])}),i++}catch{a++}a===0?t(e(`auth_files.batch_download_success`,{count:i}),`success`):t(e(`auth_files.batch_download_partial`,{success:i,failed:a}),`warning`)},[t,e])")
 

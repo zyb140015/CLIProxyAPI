@@ -5,6 +5,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
@@ -903,8 +904,6 @@ func (s *Server) serveManagementControlPanel(c *gin.Context) {
 }
 
 func patchManagementControlPanelHTML(data []byte) []byte {
-	return data
-	/*
 	if len(data) == 0 {
 		return data
 	}
@@ -917,6 +916,14 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 			new: []byte(fmt.Sprintf("Hy=e=>Math.min(%d,Math.max(3,Math.round(e)))", managementAuthFilesMaxPageSize)),
 		},
 		{
+			old: []byte("ab=e=>Math.min(30,Math.max(3,Math.round(e)))"),
+			new: []byte(fmt.Sprintf("ab=e=>Math.min(%d,Math.max(3,Math.round(e)))", managementAuthFilesMaxPageSize)),
+		},
+		{
+			old: []byte("lb=e=>Math.min(30,Math.max(3,Math.round(e)))"),
+			new: []byte(fmt.Sprintf("lb=e=>Math.min(%d,Math.max(3,Math.round(e)))", managementAuthFilesMaxPageSize)),
+		},
+		{
 			old: []byte("i<3||i>30||(ot(i),v(1))"),
 			new: []byte(fmt.Sprintf("i<3||i>%d||(ot(i),v(1))", managementAuthFilesMaxPageSize)),
 		},
@@ -925,24 +932,56 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 			new: []byte(fmt.Sprintf("className:W.pageSizeSelect,type:`number`,min:3,max:%d,step:1", managementAuthFilesMaxPageSize)),
 		},
 		{
+			old: []byte("className:U.pageSizeSelect,type:`number`,min:3,max:30,step:1"),
+			new: []byte(fmt.Sprintf("className:U.pageSizeSelect,type:`number`,min:3,max:%d,step:1", managementAuthFilesMaxPageSize)),
+		},
+		{
 			old: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;let i=0,a=0;for(let e of r)try{let t=await B.getRaw(`/auth-files/download?name=${encodeURIComponent(e)}`,{responseType:`blob`});RS({filename:e,blob:new Blob([t.data])}),i++}catch{a++}a===0?t(e(`auth_files.batch_download_success`,{count:i}),`success`):t(e(`auth_files.batch_download_partial`,{success:i,failed:a}),`warning`)},[t,e])"),
 			new: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;try{let n=await B.requestRaw({method:`POST`,url:`/auth-files/download-batch`,data:{names:r},responseType:`blob`}),i=B.readHeader?.(n.headers,[`content-disposition`])||``,a=(/filename=\"?([^\";]+)\"?/i.exec(i)?.[1]||`auth-files.zip`).trim();RS({filename:a,blob:new Blob([n.data],{type:`application/zip`})}),t(e(`auth_files.batch_download_success`,{count:r.length}),`success`)}catch{t(e(`notification.download_failed`),`error`)}},[t,e])"),
+		},
+		{
+			old: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;let i=0,a=0;for(let e of r)try{let t=await B.getRaw(`/auth-files/download?name=${encodeURIComponent(e)}`,{responseType:`blob`});uC({filename:e,blob:new Blob([t.data])}),i++}catch{a++}a===0?t(e(`auth_files.batch_download_success`,{count:i}),`success`):t(e(`auth_files.batch_download_partial`,{success:i,failed:a}),`warning`)},[t,e])"),
+			new: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;try{let n=await B.requestRaw({method:`POST`,url:`/auth-files/download-batch`,data:{names:r},responseType:`blob`}),i=B.readHeader?.(n.headers,[`content-disposition`])||``,a=(/filename=\"?([^\";]+)\"?/i.exec(i)?.[1]||`auth-files.zip`).trim();uC({filename:a,blob:new Blob([n.data],{type:`application/zip`})}),t(e(`auth_files.batch_download_success`,{count:r.length}),`success`)}catch{t(e(`notification.download_failed`),`error`)}},[t,e])"),
+		},
+		{
+			old: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;let i=0,a=0;for(let e of r)try{let t=await B.getRaw(`/auth-files/download?name=${encodeURIComponent(e)}`,{responseType:`blob`});mC({filename:e,blob:new Blob([t.data])}),i++}catch{a++}a===0?t(e(`auth_files.batch_download_success`,{count:i}),`success`):t(e(`auth_files.batch_download_partial`,{success:i,failed:a}),`warning`)},[t,e])"),
+			new: []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;try{let n=await B.requestRaw({method:`POST`,url:`/auth-files/download-batch`,data:{names:r},responseType:`blob`}),i=B.readHeader?.(n.headers,[`content-disposition`])||``,a=(/filename=\"?([^\";]+)\"?/i.exec(i)?.[1]||`auth-files.zip`).trim();mC({filename:a,blob:new Blob([n.data],{type:`application/zip`})}),t(e(`auth_files.batch_download_success`,{count:r.length}),`success`)}catch{t(e(`notification.download_failed`),`error`)}},[t,e])"),
 		},
 		{
 			old: []byte("primary_window:`5 小时限额`,secondary_window:`周限额`,code_review_primary_window:`代码审查 5 小时限额`,code_review_secondary_window:`代码审查周限额`,additional_primary_window:`{{name}} 5 小时限额`,additional_secondary_window:`{{name}} 周限额`"),
 			new: []byte("primary_window:`5 小时剩余`,secondary_window:`周剩余`,code_review_primary_window:`代码审查 5 小时剩余`,code_review_secondary_window:`代码审查周剩余`,additional_primary_window:`{{name}} 5 小时剩余`,additional_secondary_window:`{{name}} 周剩余`,unavailable_due_zero_window:`当前不可用：{{window}} 已为 0%`,window_blocked:`受限`"),
 		},
 		{
+			old: []byte("primary_window:`5 小时限额`,secondary_window:`周限额`,team_secondary_window:`月度限额`,code_review_primary_window:`代码审查 5 小时限额`,code_review_secondary_window:`代码审查周限额`,code_review_team_secondary_window:`代码审查月度限额`,additional_primary_window:`{{name}} 5 小时限额`,additional_secondary_window:`{{name}} 周限额`,additional_team_secondary_window:`{{name}} 月度限额`"),
+			new: []byte("primary_window:`5 小时剩余`,secondary_window:`周剩余`,team_secondary_window:`月度剩余`,code_review_primary_window:`代码审查 5 小时剩余`,code_review_secondary_window:`代码审查周剩余`,code_review_team_secondary_window:`代码审查月度剩余`,additional_primary_window:`{{name}} 5 小时剩余`,additional_secondary_window:`{{name}} 周剩余`,additional_team_secondary_window:`{{name}} 月度剩余`,unavailable_due_zero_window:`当前不可用：{{window}} 已为 0%`,window_blocked:`受限`"),
+		},
+		{
 			old: []byte("primary_window:`5-hour limit`,secondary_window:`Weekly limit`,code_review_primary_window:`Code review 5-hour limit`,code_review_secondary_window:`Code review weekly limit`,additional_primary_window:`{{name}} 5-hour limit`,additional_secondary_window:`{{name}} weekly limit`"),
 			new: []byte("primary_window:`5-hour remaining`,secondary_window:`Weekly remaining`,code_review_primary_window:`Code review 5-hour remaining`,code_review_secondary_window:`Code review weekly remaining`,additional_primary_window:`{{name}} 5-hour remaining`,additional_secondary_window:`{{name}} weekly remaining`,unavailable_due_zero_window:`Unavailable: {{window}} is 0%`,window_blocked:`Blocked`"),
+		},
+		{
+			old: []byte("primary_window:`5-hour limit`,secondary_window:`Weekly limit`,team_secondary_window:`Monthly limit`,code_review_primary_window:`Code review 5-hour limit`,code_review_secondary_window:`Code review weekly limit`,code_review_team_secondary_window:`Code review monthly limit`,additional_primary_window:`{{name}} 5-hour limit`,additional_secondary_window:`{{name}} weekly limit`,additional_team_secondary_window:`{{name}} monthly limit`"),
+			new: []byte("primary_window:`5-hour remaining`,secondary_window:`Weekly remaining`,team_secondary_window:`Monthly remaining`,code_review_primary_window:`Code review 5-hour remaining`,code_review_secondary_window:`Code review weekly remaining`,code_review_team_secondary_window:`Code review monthly remaining`,additional_primary_window:`{{name}} 5-hour remaining`,additional_secondary_window:`{{name}} weekly remaining`,additional_team_secondary_window:`{{name}} monthly remaining`,unavailable_due_zero_window:`Unavailable: {{window}} is 0%`,window_blocked:`Blocked`"),
 		},
 		{
 			old: []byte("return s.length===0?(d.push(a(`div`,{key:`empty`,className:r.quotaMessage},t(`codex_quota.empty_windows`))),a(o,null,...d)):(d.push(...s.map(e=>{let n=e.usedPercent,o=n===null?null:Math.max(0,Math.min(100,n)),s=o===null?null:Math.max(0,Math.min(100,100-o)),c=s===null?`--`:`${Math.round(s)}%`,l=e.labelKey?t(e.labelKey,e.labelParams):e.label;return a(`div`,{key:e.id,className:r.quotaRow},a(`div`,{className:r.quotaRowHeader},a(`span`,{className:r.quotaModel},l),a(`div`,{className:r.quotaMeta},a(`span`,{className:r.quotaPercent},c),a(`span`,{className:r.quotaReset},e.resetLabel))),a(i,{percent:s,highThreshold:jx,mediumThreshold:Mx}))})),a(o,null,...d))"),
 			new: []byte("return s.length===0?(d.push(a(`div`,{key:`empty`,className:r.quotaMessage},t(`codex_quota.empty_windows`))),a(o,null,...d)):(()=>{let codexRows=s.map(e=>{let n=e.usedPercent,r=n===null?null:Math.max(0,Math.min(100,n)),remaining=r===null?null:Math.max(0,Math.min(100,100-r));return{item:e,remaining:remaining}}),codexZero=codexRows.filter(e=>e.remaining!==null&&e.remaining<=0),codexBlocked=codexZero.length>0,codexZeroLabel=codexZero.map(e=>e.item.labelKey?t(e.item.labelKey,e.item.labelParams):e.item.label).filter(Boolean).join(`、`);codexBlocked&&d.push(a(`div`,{key:`codex-unavailable`,className:r.quotaError},t(`codex_quota.unavailable_due_zero_window`,{window:codexZeroLabel,defaultValue:`当前不可用：${codexZeroLabel} 已为 0%`})));d.push(...codexRows.map(({item:e,remaining:n})=>{let barPercent=codexBlocked?0:n,percentLabel=n===null?`--`:codexBlocked&&n>0?t(`codex_quota.window_blocked`,{defaultValue:`受限`}):`${Math.round(n)}%`,rowLabel=e.labelKey?t(e.labelKey,e.labelParams):e.label;return a(`div`,{key:e.id,className:r.quotaRow},a(`div`,{className:r.quotaRowHeader},a(`span`,{className:r.quotaModel},rowLabel),a(`div`,{className:r.quotaMeta},a(`span`,{className:r.quotaPercent},percentLabel),a(`span`,{className:r.quotaReset},e.resetLabel))),a(i,{percent:barPercent,highThreshold:jx,mediumThreshold:Mx}))}));return a(o,null,...d)})()"),
 		},
 		{
+			old: []byte("return s.length===0?(m.push(a(`div`,{key:`empty`,className:r.quotaMessage},t(`codex_quota.empty_windows`))),a(o,null,...m)):(m.push(...s.map(e=>{let n=e.usedPercent,o=n===null?null:Math.max(0,Math.min(100,n)),s=o===null?null:Math.max(0,Math.min(100,100-o)),c=s===null?`--`:`${Math.round(s)}%`,l=e.labelKey?t(e.labelKey,e.labelParams):e.label;return a(`div`,{key:e.id,className:r.quotaRow},a(`div`,{className:r.quotaRowHeader},a(`span`,{className:r.quotaModel},l),a(`div`,{className:r.quotaMeta},a(`span`,{className:r.quotaPercent},c),a(`span`,{className:r.quotaReset},e.resetLabel))),a(i,{percent:s,highThreshold:eS,mediumThreshold:tS}))})),a(o,null,...m))"),
+			new: []byte("return s.length===0?(m.push(a(`div`,{key:`empty`,className:r.quotaMessage},t(`codex_quota.empty_windows`))),a(o,null,...m)):(()=>{let codexRows=s.map(e=>{let n=e.usedPercent,r=n===null?null:Math.max(0,Math.min(100,n)),remaining=r===null?null:Math.max(0,Math.min(100,100-r));return{item:e,remaining:remaining}}),codexZero=codexRows.filter(e=>e.remaining!==null&&e.remaining<=0),codexBlocked=codexZero.length>0,codexZeroLabel=codexZero.map(e=>e.item.labelKey?t(e.item.labelKey,e.item.labelParams):e.item.label).filter(Boolean).join(`、`);codexBlocked&&m.push(a(`div`,{key:`codex-unavailable`,className:r.quotaError},t(`codex_quota.unavailable_due_zero_window`,{window:codexZeroLabel,defaultValue:`当前不可用：${codexZeroLabel} 已为 0%`})));m.push(...codexRows.map(({item:e,remaining:n})=>{let barPercent=codexBlocked?0:n,percentLabel=n===null?`--`:codexBlocked&&n>0?t(`codex_quota.window_blocked`,{defaultValue:`受限`}):`${Math.round(n)}%`,rowLabel=e.labelKey?t(e.labelKey,e.labelParams):e.label;return a(`div`,{key:e.id,className:r.quotaRow},a(`div`,{className:r.quotaRowHeader},a(`span`,{className:r.quotaModel},rowLabel),a(`div`,{className:r.quotaMeta},a(`span`,{className:r.quotaPercent},percentLabel),a(`span`,{className:r.quotaReset},e.resetLabel))),a(i,{percent:barPercent,highThreshold:eS,mediumThreshold:tS}))}));return a(o,null,...m)})()"),
+		},
+		{
 			old: []byte("Ky=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},qy=e=>Ky(e).length>0,Jy="),
 			new: []byte("Ky=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},qy=e=>Ky(e).length>0,cpaHealthyAuth=e=>!(e.disabled===!0||e.unavailable===!0||e.limited===!0||qy(e)||[`error`,`disabled`].includes(String(e.status??``).toLowerCase()))&&e.healthy!==!1,cpaQuotaForAuth=(e,t)=>{let n=xS(e),r=t||{};return n===`antigravity`?r.antigravity?.[e.name]:n===`claude`?r.claude?.[e.name]:n===`codex`?r.codex?.[e.name]:n===`gemini-cli`?r.geminiCli?.[e.name]:n===`kimi`?r.kimi?.[e.name]:n===`xai`?r.xai?.[e.name]:void 0},cpaQuotaSetterForType=(e,t)=>e===`antigravity`?t.setAntigravityQuota:e===`claude`?t.setClaudeQuota:e===`codex`?t.setCodexQuota:e===`gemini-cli`?t.setGeminiCliQuota:e===`kimi`?t.setKimiQuota:e===`xai`?t.setXaiQuota:null,cpaRefreshQuotaAccount=async(e,t,n)=>{let r=xS(e),i=vS(r),a=cpaQuotaSetterForType(r,t);if(!r||!i||!a)return`skipped`;a(t=>({...t,[e.name]:i.buildLoadingState()}));try{let t=await i.fetchQuota(e,n);return a(n=>({...n,[e.name]:i.buildSuccessState(t)})),`success`}catch(t){let r=t instanceof Error?t.message:n(`common.unknown_error`),o=Zb(t);return a(t=>({...t,[e.name]:i.buildErrorState(r,o)})),`failed`}},cpaQuotaPositive=e=>{let t=Number(e);return Number.isFinite(t)&&t>0},cpaQuotaPercentAvailable=e=>e!=null&&e!==``&&(()=>{let t=Number(e);return Number.isFinite(t)&&t<100})(),cpaQuotaHasCapacity=e=>{if(!e||e.status!==`success`)return!1;let t=e.windows;if(Array.isArray(t))return t.length>0&&t.every(e=>cpaQuotaPercentAvailable(e.usedPercent));let n=e.groups;if(Array.isArray(n))return n.length>0&&n.every(e=>cpaQuotaPositive(e.remainingFraction));let r=e.buckets;if(Array.isArray(r))return r.length>0&&r.every(e=>e.remainingAmount!=null?cpaQuotaPositive(e.remainingAmount):e.remainingFraction!=null?cpaQuotaPositive(e.remainingFraction):!1);let i=e.rows;if(Array.isArray(i))return i.length>0&&i.every(e=>Number(e.limit)>0&&Number(e.used)<Number(e.limit));let a=e.billing;return a?a.usedPercent!=null?cpaQuotaPercentAvailable(a.usedPercent):!0:!1},cpaQuotaKnownBlocked=e=>!!e&&e.status===`success`&&!cpaQuotaHasCapacity(e),cpaStrictHealthyAuth=(e,t)=>{if(!cpaHealthyAuth(e))return!1;let n=xS(e);if(!n)return!0;let r=cpaQuotaForAuth(e,t);return r?cpaQuotaHasCapacity(r):!0},Jy="),
+		},
+		{
+			old: []byte("lb=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},ub=e=>lb(e).length>0,db="),
+			new: []byte("lb=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},ub=e=>lb(e).length>0,cpaHealthyAuth=e=>!(e.disabled===!0||e.unavailable===!0||e.limited===!0||ub(e)||[`error`,`disabled`].includes(String(e.status??``).toLowerCase()))&&e.healthy!==!1,cpaQuotaForAuth=(e,t)=>{let n=qS(e),r=t||{};return n===`antigravity`?r.antigravity?.[e.name]:n===`claude`?r.claude?.[e.name]:n===`codex`?r.codex?.[e.name]:n===`gemini-cli`?r.geminiCli?.[e.name]:n===`kimi`?r.kimi?.[e.name]:n===`xai`?r.xai?.[e.name]:void 0},cpaQuotaSetterForType=(e,t)=>e===`antigravity`?t.setAntigravityQuota:e===`claude`?t.setClaudeQuota:e===`codex`?t.setCodexQuota:e===`gemini-cli`?t.setGeminiCliQuota:e===`kimi`?t.setKimiQuota:e===`xai`?t.setXaiQuota:null,cpaRefreshQuotaAccount=async(e,t,n)=>{let r=qS(e),i=WS(r),a=cpaQuotaSetterForType(r,t);if(!r||!i||!a)return`skipped`;a(t=>({...t,[e.name]:i.buildLoadingState()}));try{let t=await i.fetchQuota(e,n);return a(n=>({...n,[e.name]:i.buildSuccessState(t)})),`success`}catch(t){let r=t instanceof Error?t.message:n(`common.unknown_error`),o=yx(t);return a(t=>({...t,[e.name]:i.buildErrorState(r,o)})),`failed`}},cpaQuotaPositive=e=>{let t=Number(e);return Number.isFinite(t)&&t>0},cpaQuotaPercentAvailable=e=>e!=null&&e!==``&&(()=>{let t=Number(e);return Number.isFinite(t)&&t<100})(),cpaQuotaHasCapacity=e=>{if(!e||e.status!==`success`)return!1;let t=e.windows;if(Array.isArray(t))return t.length>0&&t.every(e=>cpaQuotaPercentAvailable(e.usedPercent));let n=e.groups;if(Array.isArray(n))return n.length>0&&n.every(e=>cpaQuotaPositive(e.remainingFraction));let r=e.buckets;if(Array.isArray(r))return r.length>0&&r.every(e=>e.remainingAmount!=null?cpaQuotaPositive(e.remainingAmount):e.remainingFraction!=null?cpaQuotaPositive(e.remainingFraction):!1);let i=e.rows;if(Array.isArray(i))return i.length>0&&i.every(e=>Number(e.limit)>0&&Number(e.used)<Number(e.limit));let a=e.billing;return a?a.usedPercent!=null?cpaQuotaPercentAvailable(a.usedPercent):!0:!1},cpaQuotaKnownBlocked=e=>!!e&&e.status===`success`&&!cpaQuotaHasCapacity(e),cpaStrictHealthyAuth=(e,t)=>{if(!cpaHealthyAuth(e))return!1;let n=qS(e);if(!n)return!0;let r=cpaQuotaForAuth(e,t);return r?cpaQuotaHasCapacity(r):!0},db="),
+		},
+		{
+			old: []byte("pb=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},mb=e=>pb(e).length>0,hb="),
+			new: []byte("pb=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},mb=e=>pb(e).length>0,cpaHealthyAuth=e=>!(e.disabled===!0||e.unavailable===!0||e.limited===!0||mb(e)||[`error`,`disabled`].includes(String(e.status??``).toLowerCase()))&&e.healthy!==!1,cpaQuotaForAuth=(e,t)=>{let n=ZS(e),r=t||{};return n===`antigravity`?r.antigravity?.[e.name]:n===`claude`?r.claude?.[e.name]:n===`codex`?r.codex?.[e.name]:n===`gemini-cli`?r.geminiCli?.[e.name]:n===`kimi`?r.kimi?.[e.name]:n===`xai`?r.xai?.[e.name]:void 0},cpaQuotaSetterForType=(e,t)=>e===`antigravity`?t.setAntigravityQuota:e===`claude`?t.setClaudeQuota:e===`codex`?t.setCodexQuota:e===`gemini-cli`?t.setGeminiCliQuota:e===`kimi`?t.setKimiQuota:e===`xai`?t.setXaiQuota:null,cpaRefreshQuotaAccount=async(e,t,n)=>{let r=ZS(e),i=JS(r),a=cpaQuotaSetterForType(r,t);if(!r||!i||!a)return`skipped`;a(t=>({...t,[e.name]:i.buildLoadingState()}));try{let t=await i.fetchQuota(e,n);return a(n=>({...n,[e.name]:i.buildSuccessState(t)})),`success`}catch(t){let r=t instanceof Error?t.message:n(`common.unknown_error`),o=Cx(t);return a(t=>({...t,[e.name]:i.buildErrorState(r,o)})),`failed`}},cpaQuotaPositive=e=>{let t=Number(e);return Number.isFinite(t)&&t>0},cpaQuotaPercentAvailable=e=>e!=null&&e!==``&&(()=>{let t=Number(e);return Number.isFinite(t)&&t<100})(),cpaQuotaHasCapacity=e=>{if(!e||e.status!==`success`)return!1;let t=e.windows;if(Array.isArray(t))return t.length>0&&t.every(e=>cpaQuotaPercentAvailable(e.usedPercent));let n=e.groups;if(Array.isArray(n))return n.length>0&&n.every(e=>cpaQuotaPositive(e.remainingFraction));let r=e.buckets;if(Array.isArray(r))return r.length>0&&r.every(e=>e.remainingAmount!=null?cpaQuotaPositive(e.remainingAmount):e.remainingFraction!=null?cpaQuotaPositive(e.remainingFraction):!1);let i=e.rows;if(Array.isArray(i))return i.length>0&&i.every(e=>Number(e.limit)>0&&Number(e.used)<Number(e.limit));let a=e.billing;return a?a.usedPercent!=null?cpaQuotaPercentAvailable(a.usedPercent):!0:!1},cpaQuotaKnownBlocked=e=>!!e&&e.status===`success`&&!cpaQuotaHasCapacity(e),cpaStrictHealthyAuth=(e,t)=>{if(!cpaHealthyAuth(e))return!1;let n=ZS(e);if(!n)return!0;let r=cpaQuotaForAuth(e,t);return r?cpaQuotaHasCapacity(r):!0},hb="),
 		},
 		{
 			old: []byte("[d,f]=(0,y.useState)(!1),[p,m]=(0,y.useState)(!1)"),
@@ -953,44 +992,128 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 			new: []byte("batchDelete:Te}=zS(),cpaAntigravityQuota=pp(e=>e.antigravityQuota),cpaClaudeQuota=pp(e=>e.claudeQuota),cpaCodexQuota=pp(e=>e.codexQuota),cpaGeminiCliQuota=pp(e=>e.geminiCliQuota),cpaKimiQuota=pp(e=>e.kimiQuota),cpaXaiQuota=pp(e=>e.xaiQuota),quotaState=(0,y.useMemo)(()=>({antigravity:cpaAntigravityQuota,claude:cpaClaudeQuota,codex:cpaCodexQuota,geminiCli:cpaGeminiCliQuota,kimi:cpaKimiQuota,xai:cpaXaiQuota}),[cpaAntigravityQuota,cpaClaudeQuota,cpaCodexQuota,cpaGeminiCliQuota,cpaKimiQuota,cpaXaiQuota]),setAntigravityQuota=pp(e=>e.setAntigravityQuota),setClaudeQuota=pp(e=>e.setClaudeQuota),setCodexQuota=pp(e=>e.setCodexQuota),setGeminiCliQuota=pp(e=>e.setGeminiCliQuota),setKimiQuota=pp(e=>e.setKimiQuota),setXaiQuota=pp(e=>e.setXaiQuota),quotaActions=(0,y.useMemo)(()=>({setAntigravityQuota:setAntigravityQuota,setClaudeQuota:setClaudeQuota,setCodexQuota:setCodexQuota,setGeminiCliQuota:setGeminiCliQuota,setKimiQuota:setKimiQuota,setXaiQuota:setXaiQuota}),[setAntigravityQuota,setClaudeQuota,setCodexQuota,setGeminiCliQuota,setKimiQuota,setXaiQuota]),Ee=rC(F),{excluded:De,"),
 		},
 		{
+			old: []byte("batchDelete:Te}=dC(),Ee=kC(F),{excluded:De,"),
+			new: []byte("batchDelete:Te}=dC(),cpaAntigravityQuota=_p(e=>e.antigravityQuota),cpaClaudeQuota=_p(e=>e.claudeQuota),cpaCodexQuota=_p(e=>e.codexQuota),cpaGeminiCliQuota=_p(e=>e.geminiCliQuota),cpaKimiQuota=_p(e=>e.kimiQuota),cpaXaiQuota=_p(e=>e.xaiQuota),quotaState=(0,y.useMemo)(()=>({antigravity:cpaAntigravityQuota,claude:cpaClaudeQuota,codex:cpaCodexQuota,geminiCli:cpaGeminiCliQuota,kimi:cpaKimiQuota,xai:cpaXaiQuota}),[cpaAntigravityQuota,cpaClaudeQuota,cpaCodexQuota,cpaGeminiCliQuota,cpaKimiQuota,cpaXaiQuota]),setAntigravityQuota=_p(e=>e.setAntigravityQuota),setClaudeQuota=_p(e=>e.setClaudeQuota),setCodexQuota=_p(e=>e.setCodexQuota),setGeminiCliQuota=_p(e=>e.setGeminiCliQuota),setKimiQuota=_p(e=>e.setKimiQuota),setXaiQuota=_p(e=>e.setXaiQuota),quotaActions=(0,y.useMemo)(()=>({setAntigravityQuota:setAntigravityQuota,setClaudeQuota:setClaudeQuota,setCodexQuota:setCodexQuota,setGeminiCliQuota:setGeminiCliQuota,setKimiQuota:setKimiQuota,setXaiQuota:setXaiQuota}),[setAntigravityQuota,setClaudeQuota,setCodexQuota,setGeminiCliQuota,setKimiQuota,setXaiQuota]),Ee=kC(F),{excluded:De,"),
+		},
+		{
+			old: []byte("batchDelete:Te}=hC(),Ee=NC(F),{excluded:De,"),
+			new: []byte("batchDelete:Te}=hC(),cpaAntigravityQuota=_p(e=>e.antigravityQuota),cpaClaudeQuota=_p(e=>e.claudeQuota),cpaCodexQuota=_p(e=>e.codexQuota),cpaGeminiCliQuota=_p(e=>e.geminiCliQuota),cpaKimiQuota=_p(e=>e.kimiQuota),cpaXaiQuota=_p(e=>e.xaiQuota),quotaState=(0,y.useMemo)(()=>({antigravity:cpaAntigravityQuota,claude:cpaClaudeQuota,codex:cpaCodexQuota,geminiCli:cpaGeminiCliQuota,kimi:cpaKimiQuota,xai:cpaXaiQuota}),[cpaAntigravityQuota,cpaClaudeQuota,cpaCodexQuota,cpaGeminiCliQuota,cpaKimiQuota,cpaXaiQuota]),setAntigravityQuota=_p(e=>e.setAntigravityQuota),setClaudeQuota=_p(e=>e.setClaudeQuota),setCodexQuota=_p(e=>e.setCodexQuota),setGeminiCliQuota=_p(e=>e.setGeminiCliQuota),setKimiQuota=_p(e=>e.setKimiQuota),setXaiQuota=_p(e=>e.setXaiQuota),quotaActions=(0,y.useMemo)(()=>({setAntigravityQuota:setAntigravityQuota,setClaudeQuota:setClaudeQuota,setCodexQuota:setCodexQuota,setGeminiCliQuota:setGeminiCliQuota,setKimiQuota:setKimiQuota,setXaiQuota:setXaiQuota}),[setAntigravityQuota,setClaudeQuota,setCodexQuota,setGeminiCliQuota,setKimiQuota,setXaiQuota]),Ee=NC(F),{excluded:De,"),
+		},
+		{
 			old: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!qy(e)||d&&e.disabled!==!0)),[d,F,l]),pt="),
 			new: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!qy(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState))),[d,F,l,healthyOnly,availableOnly,quotaState]),pt="),
+		},
+		{
+			old: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!ub(e)||d&&e.disabled!==!0)),[d,F,l]),pt="),
+			new: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!ub(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState))),[d,F,l,healthyOnly,availableOnly,quotaState]),pt="),
+		},
+		{
+			old: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!mb(e)||d&&e.disabled!==!0)),[d,F,l]),pt="),
+			new: []byte("ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!mb(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState))),[d,F,l,healthyOnly,availableOnly,quotaState]),pt="),
 		},
 		{
 			old: []byte("function SS(e){let{t}=Yo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
 			new: []byte("function SS(e){let{t}=Yo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,quotaState:quotaState,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
 		},
 		{
+			old: []byte("function JS(e){let{t}=Xo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
+			new: []byte("function JS(e){let{t}=Xo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,quotaState:quotaState,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
+		},
+		{
+			old: []byte("function QS(e){let{t}=Xo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
+			new: []byte("function QS(e){let{t}=Xo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,quotaState:quotaState,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,"),
+		},
+		{
 			old: []byte("T=l&&xS(n)===l?l:null,E=!!T&&!y&&!r,D=T===`antigravity`?W.antigravityCard:T===`claude`?W.claudeCard:T===`codex`?W.codexCard:T===`gemini-cli`?W.geminiCliCard:T===`kimi`?W.kimiCard:T===`xai`?W.xaiCard:``"),
 			new: []byte("T=l&&xS(n)===l?l:null,cpaCardQuotaType=xS(n),E=!!cpaCardQuotaType&&!y&&!r,D=T===`antigravity`?W.antigravityCard:T===`claude`?W.claudeCard:T===`codex`?W.codexCard:T===`gemini-cli`?W.geminiCliCard:T===`kimi`?W.kimiCard:T===`xai`?W.xaiCard:``"),
+		},
+		{
+			old: []byte("T=l&&qS(n)===l?l:null,E=!!T&&!y&&!r,D=T===`antigravity`?U.antigravityCard:T===`claude`?U.claudeCard:T===`codex`?U.codexCard:T===`gemini-cli`?U.geminiCliCard:T===`kimi`?U.kimiCard:T===`xai`?U.xaiCard:``"),
+			new: []byte("T=l&&qS(n)===l?l:null,cpaCardQuotaType=qS(n),E=!!cpaCardQuotaType&&!y&&!r,D=T===`antigravity`?U.antigravityCard:T===`claude`?U.claudeCard:T===`codex`?U.codexCard:T===`gemini-cli`?U.geminiCliCard:T===`kimi`?U.kimiCard:T===`xai`?U.xaiCard:``"),
+		},
+		{
+			old: []byte("T=l&&ZS(n)===l?l:null,E=!!T&&!y&&!r,D=T===`antigravity`?U.antigravityCard:T===`claude`?U.claudeCard:T===`codex`?U.codexCard:T===`gemini-cli`?U.geminiCliCard:T===`kimi`?U.kimiCard:T===`xai`?U.xaiCard:``"),
+			new: []byte("T=l&&ZS(n)===l?l:null,cpaCardQuotaType=ZS(n),E=!!cpaCardQuotaType&&!y&&!r,D=T===`antigravity`?U.antigravityCard:T===`claude`?U.claudeCard:T===`codex`?U.codexCard:T===`gemini-cli`?U.geminiCliCard:T===`kimi`?U.kimiCard:T===`xai`?U.xaiCard:``"),
 		},
 		{
 			old: []byte("A=Ky(n),j=!!A&&!bS.has(A.toLowerCase()),ee=Zy(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):t(j?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?W.stateBadgeVirtual:n.disabled?W.stateBadgeDisabled:j?W.stateBadgeWarning:W.stateBadgeActive;return"),
 			new: []byte("A=Ky(n),j=!!A&&!bS.has(A.toLowerCase()),quotaBlocked=cpaQuotaKnownBlocked(cpaQuotaForAuth(n,quotaState)),authUnavailable=n.unavailable===!0||n.limited===!0||n.healthy===!1||String(n.status??``).toLowerCase()===`error`||quotaBlocked,ee=Zy(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):authUnavailable?t(`auth_files.health_status_warning`):t(j?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?W.stateBadgeVirtual:n.disabled?W.stateBadgeDisabled:authUnavailable||j?W.stateBadgeWarning:W.stateBadgeActive;return"),
 		},
 		{
+			old: []byte("A=lb(n),ee=!!A&&!KS.has(A.toLowerCase()),j=mb(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):t(ee?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?U.stateBadgeVirtual:n.disabled?U.stateBadgeDisabled:ee?U.stateBadgeWarning:U.stateBadgeActive;return"),
+			new: []byte("A=lb(n),ee=!!A&&!KS.has(A.toLowerCase()),quotaBlocked=cpaQuotaKnownBlocked(cpaQuotaForAuth(n,quotaState)),authUnavailable=n.unavailable===!0||n.limited===!0||n.healthy===!1||String(n.status??``).toLowerCase()===`error`||quotaBlocked,j=mb(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):authUnavailable?t(`auth_files.health_status_warning`):t(ee?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?U.stateBadgeVirtual:n.disabled?U.stateBadgeDisabled:authUnavailable||ee?U.stateBadgeWarning:U.stateBadgeActive;return"),
+		},
+		{
+			old: []byte("A=pb(n),ee=!!A&&!XS.has(A.toLowerCase()),j=vb(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):t(ee?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?U.stateBadgeVirtual:n.disabled?U.stateBadgeDisabled:ee?U.stateBadgeWarning:U.stateBadgeActive;return"),
+			new: []byte("A=pb(n),ee=!!A&&!XS.has(A.toLowerCase()),quotaBlocked=cpaQuotaKnownBlocked(cpaQuotaForAuth(n,quotaState)),authUnavailable=n.unavailable===!0||n.limited===!0||n.healthy===!1||String(n.status??``).toLowerCase()===`error`||quotaBlocked,j=vb(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):authUnavailable?t(`auth_files.health_status_warning`):t(ee?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?U.stateBadgeVirtual:n.disabled?U.stateBadgeDisabled:authUnavailable||ee?U.stateBadgeWarning:U.stateBadgeActive;return"),
+		},
+		{
 			old: []byte("E&&T&&(0,I.jsx)(yS,{file:n,quotaType:T,disableControls:o})"),
 			new: []byte("E&&cpaCardQuotaType&&(0,I.jsx)(yS,{file:n,quotaType:cpaCardQuotaType,disableControls:o})"),
+		},
+		{
+			old: []byte("E&&T&&(0,I.jsx)(GS,{file:n,quotaType:T,disableControls:o})"),
+			new: []byte("E&&cpaCardQuotaType&&(0,I.jsx)(GS,{file:n,quotaType:cpaCardQuotaType,disableControls:o})"),
+		},
+		{
+			old: []byte("E&&T&&(0,I.jsx)(YS,{file:n,quotaType:T,disableControls:o})"),
+			new: []byte("E&&cpaCardQuotaType&&(0,I.jsx)(YS,{file:n,quotaType:cpaCardQuotaType,disableControls:o})"),
 		},
 		{
 			old: []byte("mt=(0,y.useMemo)(()=>{let e={all:ft.length};return ft.forEach(t=>{let n=Wy(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[ft])"),
 			new: []byte("mt=(0,y.useMemo)(()=>{let e={all:0},t=F.filter(e=>!(l&&!qy(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState)));return e.all=t.length,t.forEach(t=>{let n=Wy(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[F,l,d,healthyOnly,availableOnly,quotaState])"),
 		},
 		{
+			old: []byte("mt=(0,y.useMemo)(()=>{let e={all:ft.length};return ft.forEach(t=>{let n=sb(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[ft])"),
+			new: []byte("mt=(0,y.useMemo)(()=>{let e={all:0},t=F.filter(e=>!(l&&!ub(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState)));return e.all=t.length,t.forEach(t=>{let n=sb(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[F,l,d,healthyOnly,availableOnly,quotaState])"),
+		},
+		{
+			old: []byte("mt=(0,y.useMemo)(()=>{let e={all:ft.length};return ft.forEach(t=>{let n=db(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[ft])"),
+			new: []byte("mt=(0,y.useMemo)(()=>{let e={all:0},t=F.filter(e=>!(l&&!mb(e)||d&&e.disabled!==!0||healthyOnly&&!cpaHealthyAuth(e)||availableOnly&&!cpaStrictHealthyAuth(e,quotaState)));return e.all=t.length,t.forEach(t=>{let n=db(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[F,l,d,healthyOnly,availableOnly,quotaState])"),
+		},
+		{
 			old: []byte("Mt=(0,I.jsxs)(`div`,{className:W.titleWrapper,children:[(0,I.jsx)(`span`,{children:e(`auth_files.title_section`)}),F.length>0&&(0,I.jsx)(`span`,{className:W.countBadge,children:F.length})]}),Nt="),
 			new: []byte("Mt=(0,I.jsxs)(`div`,{className:W.titleWrapper,children:[(0,I.jsx)(`span`,{children:e(`auth_files.title_section`)}),vt.length>0&&(0,I.jsx)(`span`,{className:W.countBadge,children:vt.length})]}),Nt="),
+		},
+		{
+			old: []byte("Mt=(0,I.jsxs)(`div`,{className:U.titleWrapper,children:[(0,I.jsx)(`span`,{children:e(`auth_files.title_section`)}),F.length>0&&(0,I.jsx)(`span`,{className:U.countBadge,children:F.length})]}),Nt="),
+			new: []byte("Mt=(0,I.jsxs)(`div`,{className:U.titleWrapper,children:[(0,I.jsx)(`span`,{children:e(`auth_files.title_section`)}),vt.length>0&&(0,I.jsx)(`span`,{className:U.countBadge,children:vt.length})]}),Nt="),
 		},
 		{
 			old: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`default`?e.sort((e,t)=>{let n=Wy(String(e.provider??e.type??`unknown`)),r=Wy(String(t.provider??t.type??`unknown`)),i=n.localeCompare(r);return i===0?e.name.localeCompare(t.name):i}):D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=Zy(e.priority??e.priority)??0;return(Zy(t.priority??t.priority)??0)-n}),e},[_t,D])"),
 			new: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=Zy(e.priority??e.priority)??0,r=(Zy(t.priority??t.priority)??0)-n;return r!==0?r:(Zy(e.order)??0)-(Zy(t.order)??0)}),e},[_t,D])"),
 		},
 		{
+			old: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`default`?e.sort((e,t)=>{let n=sb(String(e.provider??e.type??`unknown`)),r=sb(String(t.provider??t.type??`unknown`)),i=n.localeCompare(r);return i===0?e.name.localeCompare(t.name):i}):D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=mb(e.priority)??0;return(mb(t.priority)??0)-n}),e},[_t,D])"),
+			new: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=mb(e.priority)??0,r=(mb(t.priority)??0)-n;return r!==0?r:(mb(e.order)??0)-(mb(t.order)??0)}),e},[_t,D])"),
+		},
+		{
+			old: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`default`?e.sort((e,t)=>{let n=db(String(e.provider??e.type??`unknown`)),r=db(String(t.provider??t.type??`unknown`)),i=n.localeCompare(r);return i===0?e.name.localeCompare(t.name):i}):D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=vb(e.priority)??0;return(vb(t.priority)??0)-n}),e},[_t,D])"),
+			new: []byte("vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=vb(e.priority)??0,r=(vb(t.priority)??0)-n;return r!==0?r:(vb(e.order)??0)-(vb(t.order)??0)}),e},[_t,D])"),
+		},
+		{
 			old: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:W.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:W.filterToggleCard,children:(0,I.jsx)(P_,{checked:p,onChange:e=>m(e),ariaLabel:e(`auth_files.compact_mode_label`)"),
 			new: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:W.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:W.filterToggleCard,children:(0,I.jsx)(P_,{checked:healthyOnly,onChange:e=>{setHealthyOnly(e),v(1)},ariaLabel:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`}),label:(0,I.jsx)(`span`,{className:W.filterToggleLabel,children:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`})})})}),(0,I.jsx)(`div`,{className:W.filterToggleCard,children:(0,I.jsx)(P_,{checked:availableOnly,onChange:e=>{setAvailableOnly(e),v(1)},ariaLabel:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`}),label:(0,I.jsx)(`span`,{className:W.filterToggleLabel,children:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`})})})}),(0,I.jsx)(`div`,{className:W.filterToggleCard,children:(0,I.jsx)(P_,{checked:p,onChange:e=>m(e),ariaLabel:e(`auth_files.compact_mode_label`)"),
 		},
 		{
+			old: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(ev,{checked:p"),
+			new: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(ev,{checked:healthyOnly,onChange:e=>{setHealthyOnly(e),v(1)},ariaLabel:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`}),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`})})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(ev,{checked:availableOnly,onChange:e=>{setAvailableOnly(e),v(1)},ariaLabel:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`}),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`})})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(ev,{checked:p"),
+		},
+		{
+			old: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(iv,{checked:p"),
+			new: []byte("checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(iv,{checked:healthyOnly,onChange:e=>{setHealthyOnly(e),v(1)},ariaLabel:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`}),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.healthy_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`})})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(iv,{checked:availableOnly,onChange:e=>{setAvailableOnly(e),v(1)},ariaLabel:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`}),label:(0,I.jsx)(`span`,{className:U.filterToggleLabel,children:e(`auth_files.available_filter_only`,{defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`})})})}),(0,I.jsx)(`div`,{className:U.filterToggleCard,children:(0,I.jsx)(iv,{checked:p"),
+		},
+		{
 			old: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]);(0,y.useLayoutEffect)"),
 			new: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]),refreshAllQuota=(0,y.useCallback)(async()=>{if(nt||quotaRefreshing)return;let n=F.filter(e=>!tb(e)&&!e.disabled&&xS(e));if(n.length===0){t(e(`auth_files.quota_refresh_all_empty`,{defaultValue:`\u6ca1\u6709\u53ef\u5237\u65b0\u7684\u989d\u5ea6\u8d26\u53f7`}),`warning`);return}setQuotaRefreshing(!0);let r=0,i=0;try{for(let a=0;a<n.length;a+=6){let o=await Promise.allSettled(n.slice(a,a+6).map(t=>cpaRefreshQuotaAccount(t,quotaActions,e)));o.forEach(e=>{let t=e.status===`fulfilled`?e.value:`failed`;t===`success`?r++:t===`failed`&&i++})}i===0?t(e(`auth_files.quota_refresh_all_success`,{count:r,defaultValue:`\u5df2\u5237\u65b0 ${r} \u4e2a\u8d26\u53f7\u989d\u5ea6`}),`success`):t(e(`auth_files.quota_refresh_all_partial`,{success:r,failed:i,defaultValue:`\u989d\u5ea6\u5237\u65b0\u5b8c\u6210\uff1a\u6210\u529f ${r} \u4e2a\uff0c\u5931\u8d25 ${i} \u4e2a`}),`warning`)}finally{setQuotaRefreshing(!1)}} ,[nt,quotaRefreshing,F,quotaActions,t,e]);(0,y.useLayoutEffect)"),
+		},
+		{
+			old: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]);By(M,`--auth-files-action-bar-height`,k)"),
+			new: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]),refreshAllQuota=(0,y.useCallback)(async()=>{if(nt||quotaRefreshing)return;let n=F.filter(e=>!vb(e)&&!e.disabled&&qS(e));if(n.length===0){t(e(`auth_files.quota_refresh_all_empty`,{defaultValue:`\u6ca1\u6709\u53ef\u5237\u65b0\u7684\u989d\u5ea6\u8d26\u53f7`}),`warning`);return}setQuotaRefreshing(!0);let r=0,i=0;try{for(let a=0;a<n.length;a+=6){let o=await Promise.allSettled(n.slice(a,a+6).map(t=>cpaRefreshQuotaAccount(t,quotaActions,e)));o.forEach(e=>{let t=e.status===`fulfilled`?e.value:`failed`;t===`success`?r++:t===`failed`&&i++})}i===0?t(e(`auth_files.quota_refresh_all_success`,{count:r,defaultValue:`\u5df2\u5237\u65b0 ${r} \u4e2a\u8d26\u53f7\u989d\u5ea6`}),`success`):t(e(`auth_files.quota_refresh_all_partial`,{success:r,failed:i,defaultValue:`\u989d\u5ea6\u5237\u65b0\u5b8c\u6210\uff1a\u6210\u529f ${r} \u4e2a\uff0c\u5931\u8d25 ${i} \u4e2a`}),`warning`)}finally{setQuotaRefreshing(!1)}} ,[nt,quotaRefreshing,F,quotaActions,t,e]);By(M,`--auth-files-action-bar-height`,k)"),
+		},
+		{
+			old: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]);Wy(M,`--auth-files-action-bar-height`,k)"),
+			new: []byte("At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]),refreshAllQuota=(0,y.useCallback)(async()=>{if(nt||quotaRefreshing)return;let n=F.filter(e=>!Sb(e)&&!e.disabled&&ZS(e));if(n.length===0){t(e(`auth_files.quota_refresh_all_empty`,{defaultValue:`\u6ca1\u6709\u53ef\u5237\u65b0\u7684\u989d\u5ea6\u8d26\u53f7`}),`warning`);return}setQuotaRefreshing(!0);let r=0,i=0;try{for(let a=0;a<n.length;a+=6){let o=await Promise.allSettled(n.slice(a,a+6).map(t=>cpaRefreshQuotaAccount(t,quotaActions,e)));o.forEach(e=>{let t=e.status===`fulfilled`?e.value:`failed`;t===`success`?r++:t===`failed`&&i++})}i===0?t(e(`auth_files.quota_refresh_all_success`,{count:r,defaultValue:`\u5df2\u5237\u65b0 ${r} \u4e2a\u8d26\u53f7\u989d\u5ea6`}),`success`):t(e(`auth_files.quota_refresh_all_partial`,{success:r,failed:i,defaultValue:`\u989d\u5ea6\u5237\u65b0\u5b8c\u6210\uff1a\u6210\u529f ${r} \u4e2a\uff0c\u5931\u8d25 ${i} \u4e2a`}),`warning`)}finally{setQuotaRefreshing(!1)}} ,[nt,quotaRefreshing,F,quotaActions,t,e]);Wy(M,`--auth-files-action-bar-height`,k)"),
 		},
 		{
 			old: []byte("children:[(0,I.jsx)(L,{variant:`secondary`,size:`sm`,onClick:ut,disabled:ie,children:e(`common.refresh`)}),(0,I.jsx)(L,{size:`sm`,onClick:pe,disabled:nt||oe,loading:oe,children:e(`auth_files.upload_button`)})"),
@@ -999,6 +1122,14 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 		{
 			old: []byte("children:St.map(e=>(0,I.jsx)(SS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
 			new: []byte("children:St.map(e=>(0,I.jsx)(SS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,quotaState:quotaState,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
+		},
+		{
+			old: []byte("children:St.map(e=>(0,I.jsx)(JS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
+			new: []byte("children:St.map(e=>(0,I.jsx)(JS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,quotaState:quotaState,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
+		},
+		{
+			old: []byte("children:St.map(e=>(0,I.jsx)(QS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
+			new: []byte("children:St.map(e=>(0,I.jsx)(QS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,quotaState:quotaState,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}"),
 		},
 		{
 			old: []byte("let{filter:o,problemOnly:s,disabledOnly:c,onResetFilterToAll:l,onResetProblemOnly:u,onResetDisabledOnly:d}=a,f=o!==`all`,p=s===!0,h=c===!0,g="),
@@ -1015,6 +1146,14 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 		{
 			old: []byte("let n=r.filter(e=>!(tb(e)||f&&Wy(String(e.type??e.provider??``))!==o||p&&!qy(e)||h&&e.disabled!==!0));"),
 			new: []byte("let n=r.filter(e=>!(tb(e)||f&&Wy(String(e.type??e.provider??``))!==o||p&&!qy(e)||h&&e.disabled!==!0||healthyResultOnly&&!cpaHealthyAuth(e)||availableResultOnly&&!cpaStrictHealthyAuth(e,quotaState)));"),
+		},
+		{
+			old: []byte("let n=r.filter(e=>!(vb(e)||f&&sb(String(e.type??e.provider??``))!==o||p&&!ub(e)||h&&e.disabled!==!0));"),
+			new: []byte("let n=r.filter(e=>!(vb(e)||f&&sb(String(e.type??e.provider??``))!==o||p&&!ub(e)||h&&e.disabled!==!0||healthyResultOnly&&!cpaHealthyAuth(e)||availableResultOnly&&!cpaStrictHealthyAuth(e,quotaState)));"),
+		},
+		{
+			old: []byte("let n=r.filter(e=>!(Sb(e)||f&&db(String(e.type??e.provider??``))!==o||p&&!mb(e)||h&&e.disabled!==!0));"),
+			new: []byte("let n=r.filter(e=>!(Sb(e)||f&&db(String(e.type??e.provider??``))!==o||p&&!mb(e)||h&&e.disabled!==!0||healthyResultOnly&&!cpaHealthyAuth(e)||availableResultOnly&&!cpaStrictHealthyAuth(e,quotaState)));"),
 		},
 		{
 			old: []byte("h?n=e(`auth_files.delete_filtered_result_none`):p&&"),
@@ -1045,7 +1184,6 @@ func patchManagementControlPanelHTML(data []byte) []byte {
 		data = bytes.ReplaceAll(data, replacement.old, replacement.new)
 	}
 	return data
-	*/
 }
 
 func (s *Server) enableKeepAlive(timeout time.Duration, onTimeout func()) {
