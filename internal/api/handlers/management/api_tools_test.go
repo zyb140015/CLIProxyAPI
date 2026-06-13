@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v7/internal/config"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/auth"
@@ -208,5 +209,36 @@ func TestAuthByIndexDistinguishesSharedAPIKeysAcrossProviders(t *testing.T) {
 	}
 	if gotCompat.ID != compatAuth.ID {
 		t.Fatalf("authByIndex(compat) returned %q, want %q", gotCompat.ID, compatAuth.ID)
+	}
+}
+
+func TestCodexUsageQuotaBlockedUsesExhaustedWindowRetry(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{
+		"rate_limit": {
+			"allowed": false,
+			"limit_reached": true,
+			"primary_window": {
+				"used_percent": 1,
+				"reset_after_seconds": 18000
+			},
+			"secondary_window": {
+				"used_percent": 100,
+				"reset_after_seconds": 424233
+			}
+		}
+	}`)
+
+	blocked, retryAfter := codexUsageQuotaBlocked(body)
+	if !blocked {
+		t.Fatal("expected quota to be blocked")
+	}
+	if retryAfter == nil {
+		t.Fatal("expected retryAfter")
+	}
+	got := int64(retryAfter.Round(time.Second) / time.Second)
+	if got != 424233 {
+		t.Fatalf("retryAfter seconds = %d, want weekly exhausted window", got)
 	}
 }

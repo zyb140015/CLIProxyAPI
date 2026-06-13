@@ -16,6 +16,7 @@ import (
 	coreauth "github.com/router-for-me/CLIProxyAPI/v7/sdk/cliproxy/auth"
 	"github.com/router-for-me/CLIProxyAPI/v7/sdk/proxyutil"
 	log "github.com/sirupsen/logrus"
+	"github.com/tidwall/gjson"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -208,6 +209,7 @@ func (h *Handler) APICall(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "failed to read response"})
 		return
 	}
+	h.syncCodexQuotaFromAPICall(c.Request.Context(), auth, method, parsedURL, resp.StatusCode, respBody)
 
 	c.JSON(http.StatusOK, apiCallResponse{
 		StatusCode: resp.StatusCode,
@@ -246,6 +248,161 @@ func tokenValueForAuth(auth *coreauth.Auth) string {
 		}
 	}
 	return ""
+}
+
+func (h *Handler) syncCodexQuotaFromAPICall(ctx context.Context, auth *coreauth.Auth, method string, parsedURL *url.URL, statusCode int, body []byte) {
+	if h == nil || h.authManager == nil || auth == nil || statusCode < 200 || statusCode >= 300 {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(auth.Provider), "codex") {
+		return
+	}
+	if strings.ToUpper(strings.TrimSpace(method)) != http.MethodGet || parsedURL == nil {
+		return
+	}
+	if !strings.EqualFold(parsedURL.Host, "chatgpt.com") || strings.TrimRight(parsedURL.Path, "/") != "/backend-api/wham/usage" {
+		return
+	}
+
+	blocked, retryAfter := codexUsageQuotaBlocked(body)
+	if !blocked {
+		return
+	}
+	h.authManager.MarkQuotaExceeded(ctx, auth.ID, auth.Provider, "codex quota exhausted", retryAfter)
+}
+
+func codexUsageQuotaBlocked(body []byte) (bool, *time.Duration) {
+	if len(body) == 0 || !gjson.ValidBytes(body) {
+		return false, nil
+	}
+	root := gjson.ParseBytes(body)
+	blocked := false
+	resetAt := int64(0)
+	resetAfter := int64(0)
+	if value := root.Get("rate_limit.allowed"); value.Exists() && !value.Bool() {
+		blocked = true
+	}
+	if value := root.Get("rate_limit.limit_reached"); value.Bool() {
+		blocked = true
+	}
+	if value := root.Get("rate_limit_reached_type"); strings.TrimSpace(value.String()) != "" {
+		blocked = true
+	}
+	for _, path := range []string{
+		"rate_limit.primary_window",
+		"rate_limit.secondary_window",
+		"code_review_rate_limit.primary_window",
+		"code_review_rate_limit.secondary_window",
+	} {
+		if codexUsageWindowExhausted(root.Get(path), &resetAt, &resetAfter) {
+			blocked = true
+		}
+	}
+	for _, item := range root.Get("additional_rate_limits").Array() {
+		rateLimit := item.Get("rate_limit")
+		if !rateLimit.Exists() {
+			continue
+		}
+		if value := rateLimit.Get("allowed"); value.Exists() && !value.Bool() {
+			blocked = true
+		}
+		if rateLimit.Get("limit_reached").Bool() {
+			blocked = true
+		}
+		if codexUsageWindowExhausted(rateLimit.Get("primary_window"), &resetAt, &resetAfter) || codexUsageWindowExhausted(rateLimit.Get("secondary_window"), &resetAt, &resetAfter) {
+			blocked = true
+		}
+	}
+	if !blocked {
+		return false, nil
+	}
+	if resetAt == 0 && resetAfter == 0 {
+		codexUsageCollectFallbackRetry(root, &resetAt, &resetAfter)
+	}
+	return true, codexUsageRetryAfter(resetAt, resetAfter)
+}
+
+func codexUsageWindowExhausted(window gjson.Result, resetAt *int64, resetAfter *int64) bool {
+	if !window.Exists() {
+		return false
+	}
+	usedPercent := window.Get("used_percent")
+	if !usedPercent.Exists() {
+		return false
+	}
+	if usedPercent.Float() < 100 {
+		return false
+	}
+	codexUsageCollectRetryFromWindow(window, resetAt, resetAfter)
+	return true
+}
+
+func codexUsageCollectFallbackRetry(root gjson.Result, resetAt *int64, resetAfter *int64) {
+	for _, path := range []string{
+		"rate_limit.secondary_window.reset_at",
+		"rate_limit.primary_window.reset_at",
+		"code_review_rate_limit.secondary_window.reset_at",
+		"code_review_rate_limit.primary_window.reset_at",
+	} {
+		codexUsageCollectRetryAt(root.Get(path).Int(), resetAt)
+	}
+	for _, item := range root.Get("additional_rate_limits").Array() {
+		rateLimit := item.Get("rate_limit")
+		for _, path := range []string{"secondary_window.reset_at", "primary_window.reset_at"} {
+			codexUsageCollectRetryAt(rateLimit.Get(path).Int(), resetAt)
+		}
+	}
+	for _, path := range []string{
+		"rate_limit.secondary_window.reset_after_seconds",
+		"rate_limit.primary_window.reset_after_seconds",
+		"code_review_rate_limit.secondary_window.reset_after_seconds",
+		"code_review_rate_limit.primary_window.reset_after_seconds",
+	} {
+		codexUsageCollectRetryAfter(root.Get(path).Int(), resetAfter)
+	}
+	for _, item := range root.Get("additional_rate_limits").Array() {
+		rateLimit := item.Get("rate_limit")
+		for _, path := range []string{"secondary_window.reset_after_seconds", "primary_window.reset_after_seconds"} {
+			codexUsageCollectRetryAfter(rateLimit.Get(path).Int(), resetAfter)
+		}
+	}
+}
+
+func codexUsageCollectRetryFromWindow(window gjson.Result, resetAt *int64, resetAfter *int64) {
+	codexUsageCollectRetryAt(window.Get("reset_at").Int(), resetAt)
+	codexUsageCollectRetryAfter(window.Get("reset_after_seconds").Int(), resetAfter)
+}
+
+func codexUsageCollectRetryAt(candidate int64, resetAt *int64) {
+	if candidate <= 0 || resetAt == nil {
+		return
+	}
+	if *resetAt == 0 || candidate < *resetAt {
+		*resetAt = candidate
+	}
+}
+
+func codexUsageCollectRetryAfter(candidate int64, resetAfter *int64) {
+	if candidate <= 0 || resetAfter == nil {
+		return
+	}
+	if *resetAfter == 0 || candidate < *resetAfter {
+		*resetAfter = candidate
+	}
+}
+
+func codexUsageRetryAfter(resetAt int64, resetAfter int64) *time.Duration {
+	if resetAt > 0 {
+		duration := time.Until(time.Unix(resetAt, 0))
+		if duration > 0 {
+			return &duration
+		}
+	}
+	if resetAfter > 0 {
+		duration := time.Duration(resetAfter) * time.Second
+		return &duration
+	}
+	return nil
 }
 
 func (h *Handler) resolveTokenForAuth(ctx context.Context, auth *coreauth.Auth) (string, error) {

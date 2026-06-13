@@ -1,6 +1,7 @@
 package management
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -328,11 +329,7 @@ func (h *Handler) ListAuthFiles(c *gin.Context) {
 			files = append(files, entry)
 		}
 	}
-	sort.Slice(files, func(i, j int) bool {
-		nameI, _ := files[i]["name"].(string)
-		nameJ, _ := files[j]["name"].(string)
-		return strings.ToLower(nameI) < strings.ToLower(nameJ)
-	})
+	sortAuthFileEntries(files)
 	c.JSON(200, gin.H{"files": files})
 }
 
@@ -340,7 +337,7 @@ func (h *Handler) ListAuthFiles(c *gin.Context) {
 func (h *Handler) GetAuthFileModels(c *gin.Context) {
 	name := c.Query("name")
 	if name == "" {
-		c.JSON(400, gin.H{"error": "name is required"})
+		c.JSON(200, gin.H{"models": []gin.H{}})
 		return
 	}
 
@@ -392,6 +389,7 @@ func (h *Handler) listAuthFilesFromDisk(c *gin.Context) {
 		return
 	}
 	files := make([]gin.H, 0)
+	now := time.Now()
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -402,14 +400,48 @@ func (h *Handler) listAuthFilesFromDisk(c *gin.Context) {
 		}
 		if info, errInfo := e.Info(); errInfo == nil {
 			fileData := gin.H{"name": name, "size": info.Size(), "modtime": info.ModTime()}
+			setAuthFileOrder(fileData, info.ModTime())
+			status := coreauth.Status("")
+			statusMessage := ""
+			disabled := false
+			unavailable := false
+			nextRetryAfter := time.Time{}
+			readOK := false
 
 			// Read file to get type field
 			full := filepath.Join(h.cfg.AuthDir, name)
 			if data, errRead := os.ReadFile(full); errRead == nil {
+				readOK = true
 				typeValue := gjson.GetBytes(data, "type").String()
 				emailValue := gjson.GetBytes(data, "email").String()
 				fileData["type"] = typeValue
 				fileData["email"] = emailValue
+				if rawStatus := strings.TrimSpace(gjson.GetBytes(data, "status").String()); rawStatus != "" {
+					status = coreauth.Status(rawStatus)
+					fileData["status"] = rawStatus
+				}
+				if rawMessage := strings.TrimSpace(gjson.GetBytes(data, "status_message").String()); rawMessage != "" {
+					statusMessage = rawMessage
+					fileData["status_message"] = rawMessage
+				} else if rawMessage := strings.TrimSpace(gjson.GetBytes(data, "statusMessage").String()); rawMessage != "" {
+					statusMessage = rawMessage
+					fileData["status_message"] = rawMessage
+				}
+				if parsedDisabled, ok := gjsonBoolValue(gjson.GetBytes(data, "disabled")); ok {
+					disabled = parsedDisabled
+					fileData["disabled"] = parsedDisabled
+				}
+				if parsedUnavailable, ok := gjsonBoolValue(gjson.GetBytes(data, "unavailable")); ok {
+					unavailable = parsedUnavailable
+					fileData["unavailable"] = parsedUnavailable
+				}
+				if parsedNextRetryAfter, ok := gjsonTimeValue(gjson.GetBytes(data, "next_retry_after")); ok {
+					nextRetryAfter = parsedNextRetryAfter
+					fileData["next_retry_after"] = parsedNextRetryAfter
+				} else if parsedNextRetryAfter, ok := gjsonTimeValue(gjson.GetBytes(data, "nextRetryAfter")); ok {
+					nextRetryAfter = parsedNextRetryAfter
+					fileData["next_retry_after"] = parsedNextRetryAfter
+				}
 				if projectID := strings.TrimSpace(gjson.GetBytes(data, "project_id").String()); projectID != "" {
 					fileData["project_id"] = projectID
 				}
@@ -441,11 +473,46 @@ func (h *Handler) listAuthFilesFromDisk(c *gin.Context) {
 					}
 				}
 			}
+			limited, healthy := authFileHealthFromState(status, statusMessage, disabled, unavailable, nextRetryAfter, coreauth.QuotaState{}, nil, now)
+			fileData["limited"] = limited
+			fileData["healthy"] = readOK && healthy
 
 			files = append(files, fileData)
 		}
 	}
+	sortAuthFileEntries(files)
 	c.JSON(200, gin.H{"files": files})
+}
+
+func gjsonBoolValue(value gjson.Result) (bool, bool) {
+	if !value.Exists() {
+		return false, false
+	}
+	switch value.Type {
+	case gjson.True:
+		return true, true
+	case gjson.False:
+		return false, true
+	case gjson.String:
+		parsed, err := strconv.ParseBool(strings.TrimSpace(value.String()))
+		if err == nil {
+			return parsed, true
+		}
+	}
+	return false, false
+}
+
+func gjsonTimeValue(value gjson.Result) (time.Time, bool) {
+	if !value.Exists() {
+		return time.Time{}, false
+	}
+	switch value.Type {
+	case gjson.String:
+		return parseLastRefreshValue(value.String())
+	case gjson.Number:
+		return parseLastRefreshValue(value.Float())
+	}
+	return time.Time{}, false
 }
 
 func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
@@ -453,6 +520,7 @@ func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
 		return nil
 	}
 	auth.EnsureIndex()
+	now := time.Now()
 	runtimeOnly := isRuntimeOnlyAuth(auth)
 	if runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled) {
 		return nil
@@ -482,7 +550,10 @@ func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
 	}
 	entry["success"] = auth.Success
 	entry["failed"] = auth.Failed
-	entry["recent_requests"] = auth.RecentRequestsSnapshot(time.Now())
+	entry["recent_requests"] = auth.RecentRequestsSnapshot(now)
+	limited, healthy := authFileHealthFromAuth(auth, now)
+	entry["limited"] = limited
+	entry["healthy"] = healthy
 	if email := authEmail(auth); email != "" {
 		entry["email"] = email
 	}
@@ -499,10 +570,14 @@ func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
 	}
 	if !auth.CreatedAt.IsZero() {
 		entry["created_at"] = auth.CreatedAt
+		setAuthFileOrder(entry, auth.CreatedAt)
 	}
 	if !auth.UpdatedAt.IsZero() {
 		entry["modtime"] = auth.UpdatedAt
 		entry["updated_at"] = auth.UpdatedAt
+		if _, ok := entry["order"]; !ok {
+			setAuthFileOrder(entry, auth.UpdatedAt)
+		}
 	}
 	if !auth.LastRefreshedAt.IsZero() {
 		entry["last_refresh"] = auth.LastRefreshedAt
@@ -516,6 +591,7 @@ func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
 		if info, err := os.Stat(path); err == nil {
 			entry["size"] = info.Size()
 			entry["modtime"] = info.ModTime()
+			setAuthFileOrder(entry, info.ModTime())
 		} else if os.IsNotExist(err) {
 			// Hide credentials removed from disk but still lingering in memory.
 			if !runtimeOnly && (auth.Disabled || auth.Status == coreauth.StatusDisabled || strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "removed via management api")) {
@@ -564,6 +640,136 @@ func (h *Handler) buildAuthFileEntry(auth *coreauth.Auth) gin.H {
 		entry["websockets"] = websockets
 	}
 	return entry
+}
+
+func setAuthFileOrder(entry gin.H, ts time.Time) {
+	if entry == nil || ts.IsZero() {
+		return
+	}
+	entry["order"] = ts.UnixMilli()
+}
+
+func sortAuthFileEntries(files []gin.H) {
+	sort.SliceStable(files, func(i, j int) bool {
+		orderI := authFileOrderValue(files[i])
+		orderJ := authFileOrderValue(files[j])
+		if orderI != orderJ {
+			if orderI == 0 {
+				return false
+			}
+			if orderJ == 0 {
+				return true
+			}
+			return orderI < orderJ
+		}
+		nameI, _ := files[i]["name"].(string)
+		nameJ, _ := files[j]["name"].(string)
+		return strings.ToLower(nameI) < strings.ToLower(nameJ)
+	})
+}
+
+func authFileOrderValue(entry gin.H) int64 {
+	if entry == nil {
+		return 0
+	}
+	switch v := entry["order"].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case int32:
+		return int64(v)
+	case float64:
+		return int64(v)
+	case json.Number:
+		parsed, err := v.Int64()
+		if err == nil {
+			return parsed
+		}
+	case time.Time:
+		if !v.IsZero() {
+			return v.UnixMilli()
+		}
+	}
+	for _, key := range []string{"created_at", "modtime", "updated_at"} {
+		if ts, ok := entry[key].(time.Time); ok && !ts.IsZero() {
+			return ts.UnixMilli()
+		}
+	}
+	return 0
+}
+
+func authFileHealthFromAuth(auth *coreauth.Auth, now time.Time) (bool, bool) {
+	if auth == nil {
+		return false, false
+	}
+	limited, healthy := authFileHealthFromState(auth.Status, auth.StatusMessage, auth.Disabled, auth.Unavailable, auth.NextRetryAfter, auth.Quota, auth.LastError, now)
+	for _, state := range auth.ModelStates {
+		if state == nil {
+			continue
+		}
+		stateLimited, stateHealthy := authFileHealthFromState(state.Status, state.StatusMessage, false, state.Unavailable, state.NextRetryAfter, state.Quota, state.LastError, now)
+		limited = limited || stateLimited
+		healthy = healthy && stateHealthy
+	}
+	return limited, healthy
+}
+
+func authFileHealthFromState(status coreauth.Status, statusMessage string, disabled, unavailable bool, nextRetryAfter time.Time, quota coreauth.QuotaState, lastError *coreauth.Error, now time.Time) (bool, bool) {
+	limited := false
+	if !nextRetryAfter.IsZero() && nextRetryAfter.After(now) {
+		limited = true
+	}
+	if quota.Exceeded {
+		limited = true
+	}
+	if !quota.NextRecoverAt.IsZero() && quota.NextRecoverAt.After(now) {
+		limited = true
+	}
+	if lastError != nil && lastError.HTTPStatus == http.StatusTooManyRequests {
+		limited = true
+	}
+	if authStatusMessageLooksLimited(statusMessage) {
+		limited = true
+	}
+
+	statusValue := strings.ToLower(strings.TrimSpace(string(status)))
+	statusHealthy := statusValue == "" || statusValue == string(coreauth.StatusActive)
+	healthy := statusHealthy && !disabled && !unavailable && strings.TrimSpace(statusMessage) == "" && !limited
+	return limited, healthy
+}
+
+func authStatusMessageLooksLimited(message string) bool {
+	message = strings.ToLower(strings.TrimSpace(message))
+	if message == "" {
+		return false
+	}
+	limitedTerms := []string{
+		"429",
+		"cooldown",
+		"quota",
+		"quota exceeded",
+		"rate limit",
+		"rate_limit_exceeded",
+		"rate_limit",
+		"ratelimit",
+		"limited",
+		"resource exhausted",
+		"resource_exhausted",
+		"retry later",
+		"too many requests",
+		"too_many_requests",
+		"\u9650\u6d41",
+		"\u989d\u5ea6",
+		"\u914d\u989d",
+		"\u9891\u7387",
+	}
+	for _, term := range limitedTerms {
+		if strings.Contains(message, term) {
+			return true
+		}
+	}
+	return false
 }
 
 func authWebsocketsValue(auth *coreauth.Auth) (bool, bool) {
@@ -731,6 +937,75 @@ func (h *Handler) DownloadAuthFile(c *gin.Context) {
 	c.Data(200, "application/json", data)
 }
 
+type authFileDownloadEntry struct {
+	name string
+	data []byte
+}
+
+// Download selected auth files as a single zip archive.
+func (h *Handler) DownloadAuthFilesBatch(c *gin.Context) {
+	names, errNames := requestedAuthFileNames(c)
+	if errNames != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": errNames.Error()})
+		return
+	}
+	if len(names) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid name"})
+		return
+	}
+
+	files := make([]authFileDownloadEntry, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if isUnsafeAuthFileName(name) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid name"})
+			return
+		}
+		if !strings.HasSuffix(strings.ToLower(name), ".json") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "name must end with .json"})
+			return
+		}
+		baseName := filepath.Base(name)
+		data, err := os.ReadFile(filepath.Join(h.cfg.AuthDir, baseName))
+		if err != nil {
+			if os.IsNotExist(err) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "file not found", "name": baseName})
+			} else {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to read file: %v", err)})
+			}
+			return
+		}
+		files = append(files, authFileDownloadEntry{name: baseName, data: data})
+	}
+
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	for _, file := range files {
+		header := &zip.FileHeader{
+			Name:   file.name,
+			Method: zip.Deflate,
+		}
+		header.SetMode(0o600)
+		writer, err := zw.CreateHeader(header)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to create zip entry: %v", err)})
+			return
+		}
+		if _, err := writer.Write(file.data); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to write zip entry: %v", err)})
+			return
+		}
+	}
+	if err := zw.Close(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("failed to close zip archive: %v", err)})
+		return
+	}
+
+	filename := fmt.Sprintf("auth-files-%s.zip", time.Now().Format("20060102-150405"))
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
+	c.Data(http.StatusOK, "application/zip", archive.Bytes())
+}
+
 // Upload auth file: multipart or raw JSON with ?name=
 func (h *Handler) UploadAuthFile(c *gin.Context) {
 	if h.authManager == nil {
@@ -853,7 +1128,7 @@ func (h *Handler) DeleteAuthFile(c *gin.Context) {
 		return
 	}
 
-	names, errNames := requestedAuthFileNamesForDelete(c)
+	names, errNames := requestedAuthFileNames(c)
 	if errNames != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": errNames.Error()})
 		return
@@ -962,13 +1237,16 @@ func (h *Handler) writeAuthFile(ctx context.Context, name string, data []byte) e
 	return nil
 }
 
-func requestedAuthFileNamesForDelete(c *gin.Context) ([]string, error) {
+func requestedAuthFileNames(c *gin.Context) ([]string, error) {
 	if c == nil {
 		return nil, nil
 	}
 	names := uniqueAuthFileNames(c.QueryArray("name"))
 	if len(names) > 0 {
 		return names, nil
+	}
+	if c.Request == nil || c.Request.Body == nil {
+		return nil, nil
 	}
 
 	body, err := io.ReadAll(c.Request.Body)

@@ -230,6 +230,261 @@ func TestHomeEnabledHidesManagementEndpointsAndControlPanel(t *testing.T) {
 	})
 }
 
+func TestManagementControlPanelDisablesBrowserCache(t *testing.T) {
+	t.Setenv("MANAGEMENT_PASSWORD", "test-management-key")
+
+	tmpDir := t.TempDir()
+	managementFile := filepath.Join(tmpDir, "management.html")
+	if err := os.WriteFile(managementFile, []byte("<html><body>ok</body></html>"), 0o600); err != nil {
+		t.Fatalf("write management asset: %v", err)
+	}
+	t.Setenv("MANAGEMENT_STATIC_PATH", managementFile)
+
+	server := newTestServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/management.html", nil)
+	rr := httptest.NewRecorder()
+	server.engine.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d body=%s", rr.Code, http.StatusOK, rr.Body.String())
+	}
+	if got := rr.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+	if got := rr.Header().Get("Pragma"); got != "no-cache" {
+		t.Fatalf("Pragma = %q, want no-cache", got)
+	}
+	if got := rr.Header().Get("Expires"); got != "0" {
+		t.Fatalf("Expires = %q, want 0", got)
+	}
+}
+
+func TestPatchManagementControlPanelHTMLAuthFilesPageSizeLimit(t *testing.T) {
+	input := []byte(strings.Join([]string{
+		"Hy=e=>Math.min(30,Math.max(3,Math.round(e)))",
+		"i<3||i>30||(ot(i),v(1))",
+		"className:W.pageSizeSelect,type:`number`,min:3,max:30,step:1",
+	}, "\n"))
+
+	got := string(patchManagementControlPanelHTML(input))
+
+	for _, want := range []string{
+		"Hy=e=>Math.min(500,Math.max(3,Math.round(e)))",
+		"i<3||i>500||(ot(i),v(1))",
+		"className:W.pageSizeSelect,type:`number`,min:3,max:500,step:1",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched HTML missing %q in %q", want, got)
+		}
+	}
+	for _, old := range []string{
+		"Math.min(30,",
+		"i>30",
+		"max:30",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched HTML still contains %q in %q", old, got)
+		}
+	}
+}
+
+func TestPatchManagementControlPanelHTMLAuthFilesHealthyFilter(t *testing.T) {
+	input := []byte(strings.Join([]string{
+		"Ky=e=>{let t=e.status_message??e.statusMessage;return typeof t==`string`?t.trim():t==null?``:String(t).trim()},qy=e=>Ky(e).length>0,Jy=",
+		"[d,f]=(0,y.useState)(!1),[p,m]=(0,y.useState)(!1)",
+		"batchDelete:Te}=zS(),Ee=rC(F),{excluded:De,",
+		"ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!qy(e)||d&&e.disabled!==!0)),[d,F,l]),pt=",
+		"mt=(0,y.useMemo)(()=>{let e={all:ft.length};return ft.forEach(t=>{let n=Wy(String(t.type??t.provider??``));n&&(e[n]=(e[n]||0)+1)}),e},[ft])",
+		"vt=(0,y.useMemo)(()=>{let e=[..._t];return D===`default`?e.sort((e,t)=>{let n=Wy(String(e.provider??e.type??`unknown`)),r=Wy(String(t.provider??t.type??`unknown`)),i=n.localeCompare(r);return i===0?e.name.localeCompare(t.name):i}):D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name)):D===`priority`&&e.sort((e,t)=>{let n=Zy(e.priority??e.priority)??0;return(Zy(t.priority??t.priority)??0)-n}),e},[_t,D])",
+		"Mt=(0,I.jsxs)(`div`,{className:W.titleWrapper,children:[(0,I.jsx)(`span`,{children:e(`auth_files.title_section`)}),F.length>0&&(0,I.jsx)(`span`,{className:W.countBadge,children:F.length})]}),Nt=",
+		"checked:d,onChange:e=>{f(e),v(1)},ariaLabel:e(`auth_files.disabled_filter_only`),label:(0,I.jsx)(`span`,{className:W.filterToggleLabel,children:e(`auth_files.disabled_filter_only`)})})}),(0,I.jsx)(`div`,{className:W.filterToggleCard,children:(0,I.jsx)(P_,{checked:p,onChange:e=>m(e),ariaLabel:e(`auth_files.compact_mode_label`)",
+		"At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]);(0,y.useLayoutEffect)",
+		"children:[(0,I.jsx)(L,{variant:`secondary`,size:`sm`,onClick:ut,disabled:ie,children:e(`common.refresh`)}),(0,I.jsx)(L,{size:`sm`,onClick:pe,disabled:nt||oe,loading:oe,children:e(`auth_files.upload_button`)})",
+		"function SS(e){let{t}=Yo(),{file:n,compact:r,selected:i,resolvedTheme:a,disableControls:o,deleting:s,statusUpdating:c,quotaFilterType:l,statusBarCache:u,onShowModels:d,onDownload:f,onOpenPrefixProxyEditor:p,onDelete:m,onToggleStatus:h,onToggleSelect:g}=e,",
+		"T=l&&xS(n)===l?l:null,E=!!T&&!y&&!r,D=T===`antigravity`?W.antigravityCard:T===`claude`?W.claudeCard:T===`codex`?W.codexCard:T===`gemini-cli`?W.geminiCliCard:T===`kimi`?W.kimiCard:T===`xai`?W.xaiCard:``",
+		"A=Ky(n),j=!!A&&!bS.has(A.toLowerCase()),ee=Zy(n.priority??n.priority),M=typeof n.note==`string`?n.note.trim():``,N=y?t(`auth_files.type_virtual`)||`虚拟认证文件`:n.disabled?t(`auth_files.health_status_disabled`):t(j?`auth_files.health_status_warning`:A?`auth_files.health_status_healthy`:`auth_files.status_toggle_label`),te=y?W.stateBadgeVirtual:n.disabled?W.stateBadgeDisabled:j?W.stateBadgeWarning:W.stateBadgeActive;return",
+		"E&&T&&(0,I.jsx)(yS,{file:n,quotaType:T,disableControls:o})",
+		"children:St.map(e=>(0,I.jsx)(SS,{file:e,compact:p,selected:ne.has(e.name),resolvedTheme:r,disableControls:nt,deleting:se,statusUpdating:le,quotaFilterType:it,statusBarCache:Ee,onShowModels:qe,onDownload:_e,onOpenPrefixProxyEditor:Qe,onDelete:he,onToggleStatus:ve,onToggleSelect:ye},e.name))}",
+		"let{filter:o,problemOnly:s,disabledOnly:c,onResetFilterToAll:l,onResetProblemOnly:u,onResetDisabledOnly:d}=a,f=o!==`all`,p=s===!0,h=c===!0,g=",
+		";h?_=e(`auth_files.delete_filtered_result_confirm`):p?",
+		"if(!f&&!p&&!h)await Zh.deleteAll()",
+		"let n=r.filter(e=>!(tb(e)||f&&Wy(String(e.type??e.provider??``))!==o||p&&!qy(e)||h&&e.disabled!==!0));",
+		"h?n=e(`auth_files.delete_filtered_result_none`):p&&",
+		"s===0&&h?t(e(`auth_files.delete_filtered_result_success`,{count:a}),`success`):",
+		"t(h?e(`auth_files.delete_filtered_result_partial`,{success:a,failed:s}):p?",
+		"f&&l(),p&&u(),h&&d()",
+		"onClick:()=>ge({filter:s,problemOnly:l,disabledOnly:d,onResetFilterToAll:()=>c(`all`),onResetProblemOnly:()=>u(!1),onResetDisabledOnly:()=>f(!1)})",
+		"Nt=d?e(`auth_files.delete_filtered_result_button`):l?",
+	}, "\n"))
+
+	got := string(patchManagementControlPanelHTML(input))
+	for _, want := range []string{
+		"cpaHealthyAuth=e=>",
+		"cpaStrictHealthyAuth=(e,t)=>",
+		"cpaQuotaHasCapacity=e=>",
+		"cpaQuotaKnownBlocked=e=>",
+		"cpaQuotaSetterForType=(e,t)=>",
+		"cpaRefreshQuotaAccount=async(e,t,n)=>",
+		"[healthyOnly,setHealthyOnly]=(0,y.useState)(!1)",
+		"[availableOnly,setAvailableOnly]=(0,y.useState)(!1)",
+		"[quotaRefreshing,setQuotaRefreshing]=(0,y.useState)(!1)",
+		"cpaAntigravityQuota=pp(e=>e.antigravityQuota)",
+		"quotaState=(0,y.useMemo)(()=>({antigravity:cpaAntigravityQuota",
+		"setAntigravityQuota=pp(e=>e.setAntigravityQuota)",
+		"quotaActions=(0,y.useMemo)(()=>({setAntigravityQuota:setAntigravityQuota",
+		"healthyOnly&&!cpaHealthyAuth(e)",
+		"availableOnly&&!cpaStrictHealthyAuth(e,quotaState)",
+		"let e={all:0},t=F.filter",
+		"e.all=t.length",
+		"[F,l,d,healthyOnly,availableOnly,quotaState]",
+		"D===`az`?e.sort((e,t)=>e.name.localeCompare(t.name))",
+		"Zy(e.order)",
+		"vt.length>0&&(0,I.jsx)(`span`,{className:W.countBadge,children:vt.length})",
+		"auth_files.healthy_filter_only",
+		"auth_files.available_filter_only",
+		"refreshAllQuota=(0,y.useCallback)(async()=>",
+		"Promise.allSettled(n.slice(a,a+6).map",
+		"auth_files.quota_refresh_all",
+		"onClick:refreshAllQuota",
+		"quotaState:quotaState,statusBarCache:u",
+		"cpaCardQuotaType=xS(n)",
+		"E=!!cpaCardQuotaType&&!y&&!r",
+		"quotaBlocked=cpaQuotaKnownBlocked(cpaQuotaForAuth(n,quotaState))",
+		"authUnavailable=n.unavailable===!0||n.limited===!0||n.healthy===!1",
+		"authUnavailable?t(`auth_files.health_status_warning`)",
+		"E&&cpaCardQuotaType&&(0,I.jsx)(yS,{file:n,quotaType:cpaCardQuotaType,disableControls:o})",
+		"quotaFilterType:it,quotaState:quotaState,statusBarCache:Ee",
+		"defaultValue:`\u5237\u65b0\u5168\u90e8\u989d\u5ea6`",
+		"defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u8d26\u53f7`",
+		"defaultValue:`\u4ec5\u663e\u793a\u6b63\u5e38\u672a\u9650\u6d41`",
+		"healthyResultOnly=healthyOnly===!0",
+		"availableResultOnly=availableOnly===!0",
+		"!f&&!p&&!h&&!healthyResultOnly&&!availableResultOnly",
+		"healthyResultOnly&&!cpaHealthyAuth(e)",
+		"availableResultOnly&&!cpaStrictHealthyAuth(e,quotaState)",
+		"healthyResultOnly&&resetHealthyOnly()",
+		"availableResultOnly&&resetAvailableOnly()",
+		"healthyOnly:healthyOnly,availableOnly:availableOnly,quotaState:quotaState,onResetFilterToAll",
+		"Nt=d||healthyOnly||availableOnly?",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched HTML missing %q in %q", want, got)
+		}
+	}
+	for _, old := range []string{
+		"[d,f]=(0,y.useState)(!1),[p,m]=(0,y.useState)(!1)",
+		"typeof t.healthyOnly==`boolean`&&setHealthyOnly(t.healthyOnly)",
+		"typeof t.availableOnly==`boolean`&&setAvailableOnly(t.availableOnly)",
+		"dC({filter:s,problemOnly:l,disabledOnly:d,healthyOnly:healthyOnly,availableOnly:availableOnly",
+		"ft=(0,y.useMemo)(()=>F.filter(e=>!(l&&!qy(e)||d&&e.disabled!==!0)),[d,F,l]),pt=",
+		"all:ft.length",
+		"children:F.length",
+		"D===`default`?e.sort",
+		"disabledOnly:d,compactMode:p",
+		"batchDelete:Te}=zS(),Ee=rC(F),{excluded:De,",
+		"quotaState=pp(e=>({",
+		"quotaActions=pp(e=>({",
+		"onClick:ut,disabled:ie,children:e(`common.refresh`)}),(0,I.jsx)(L,{size:`sm`,onClick:pe",
+		"T=l&&xS(n)===l?l:null,E=!!T&&!y&&!r",
+		"E&&T&&(0,I.jsx)(yS,{file:n,quotaType:T,disableControls:o})",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched HTML still contains %q in %q", old, got)
+		}
+	}
+}
+
+func TestPatchManagementControlPanelHTMLAuthFilesBatchDownload(t *testing.T) {
+	input := []byte("batchDownload:(0,y.useCallback)(async n=>{let r=Array.from(new Set(n));if(r.length===0)return;let i=0,a=0;for(let e of r)try{let t=await B.getRaw(`/auth-files/download?name=${encodeURIComponent(e)}`,{responseType:`blob`});RS({filename:e,blob:new Blob([t.data])}),i++}catch{a++}a===0?t(e(`auth_files.batch_download_success`,{count:i}),`success`):t(e(`auth_files.batch_download_partial`,{success:i,failed:a}),`warning`)},[t,e])")
+
+	got := string(patchManagementControlPanelHTML(input))
+	for _, want := range []string{
+		"B.requestRaw({method:`POST`,url:`/auth-files/download-batch`",
+		"data:{names:r}",
+		"type:`application/zip`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched HTML missing %q in %q", want, got)
+		}
+	}
+	for _, old := range []string{
+		"/auth-files/download?name=",
+		"for(let e of r)",
+		"batch_download_partial",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched HTML still contains %q in %q", old, got)
+		}
+	}
+}
+
+func TestPatchManagementControlPanelHTMLCodexQuotaRemainingLabels(t *testing.T) {
+	input := []byte(strings.Join([]string{
+		"primary_window:`5 小时限额`,secondary_window:`周限额`,code_review_primary_window:`代码审查 5 小时限额`,code_review_secondary_window:`代码审查周限额`,additional_primary_window:`{{name}} 5 小时限额`,additional_secondary_window:`{{name}} 周限额`",
+		"primary_window:`5-hour limit`,secondary_window:`Weekly limit`,code_review_primary_window:`Code review 5-hour limit`,code_review_secondary_window:`Code review weekly limit`,additional_primary_window:`{{name}} 5-hour limit`,additional_secondary_window:`{{name}} weekly limit`",
+	}, "\n"))
+
+	got := string(patchManagementControlPanelHTML(input))
+	for _, want := range []string{
+		"primary_window:`5 小时剩余`",
+		"secondary_window:`周剩余`",
+		"unavailable_due_zero_window:`当前不可用：{{window}} 已为 0%`",
+		"window_blocked:`受限`",
+		"code_review_primary_window:`代码审查 5 小时剩余`",
+		"code_review_secondary_window:`代码审查周剩余`",
+		"additional_primary_window:`{{name}} 5 小时剩余`",
+		"additional_secondary_window:`{{name}} 周剩余`",
+		"primary_window:`5-hour remaining`",
+		"secondary_window:`Weekly remaining`",
+		"unavailable_due_zero_window:`Unavailable: {{window}} is 0%`",
+		"window_blocked:`Blocked`",
+		"code_review_primary_window:`Code review 5-hour remaining`",
+		"code_review_secondary_window:`Code review weekly remaining`",
+		"additional_primary_window:`{{name}} 5-hour remaining`",
+		"additional_secondary_window:`{{name}} weekly remaining`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched HTML missing %q in %q", want, got)
+		}
+	}
+	for _, old := range []string{
+		"5 小时限额",
+		"周限额",
+		"5-hour limit",
+		"Weekly limit",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched HTML still contains %q in %q", old, got)
+		}
+	}
+}
+
+func TestPatchManagementControlPanelHTMLCodexQuotaUnavailableWhenAnyWindowIsZero(t *testing.T) {
+	input := []byte("return s.length===0?(d.push(a(`div`,{key:`empty`,className:r.quotaMessage},t(`codex_quota.empty_windows`))),a(o,null,...d)):(d.push(...s.map(e=>{let n=e.usedPercent,o=n===null?null:Math.max(0,Math.min(100,n)),s=o===null?null:Math.max(0,Math.min(100,100-o)),c=s===null?`--`:`${Math.round(s)}%`,l=e.labelKey?t(e.labelKey,e.labelParams):e.label;return a(`div`,{key:e.id,className:r.quotaRow},a(`div`,{className:r.quotaRowHeader},a(`span`,{className:r.quotaModel},l),a(`div`,{className:r.quotaMeta},a(`span`,{className:r.quotaPercent},c),a(`span`,{className:r.quotaReset},e.resetLabel))),a(i,{percent:s,highThreshold:jx,mediumThreshold:Mx}))})),a(o,null,...d))")
+
+	got := string(patchManagementControlPanelHTML(input))
+	for _, want := range []string{
+		"codexBlocked=codexZero.length>0",
+		"key:`codex-unavailable`",
+		"codex_quota.unavailable_due_zero_window",
+		"barPercent=codexBlocked?0:n",
+		"codexBlocked&&n>0?t(`codex_quota.window_blocked`",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("patched HTML missing %q in %q", want, got)
+		}
+	}
+	for _, old := range []string{
+		"d.push(...s.map(e=>{let n=e.usedPercent",
+		"percent:s,highThreshold:jx",
+	} {
+		if strings.Contains(got, old) {
+			t.Fatalf("patched HTML still contains %q in %q", old, got)
+		}
+	}
+}
+
 func TestAmpProviderModelRoutes(t *testing.T) {
 	testCases := []struct {
 		name         string

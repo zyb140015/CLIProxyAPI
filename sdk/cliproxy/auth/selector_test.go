@@ -124,6 +124,37 @@ func TestFillFirstSelectorPick_PriorityFallbackCooldown(t *testing.T) {
 	}
 }
 
+func TestFillFirstSelectorPick_SkipsAuthLevelQuotaCooldownForModelRequest(t *testing.T) {
+	t.Parallel()
+
+	selector := &FillFirstSelector{}
+	now := time.Now()
+	blocked := &Auth{
+		ID:             "blocked",
+		Unavailable:    true,
+		NextRetryAfter: now.Add(30 * time.Minute),
+		Quota:          QuotaState{Exceeded: true, Reason: "quota", NextRecoverAt: now.Add(30 * time.Minute)},
+		Status:         StatusError,
+		StatusMessage:  "quota exhausted",
+		Attributes:     map[string]string{"priority": "10"},
+		ModelStates: map[string]*ModelState{
+			"test-model": {Status: StatusActive},
+		},
+	}
+	ready := &Auth{ID: "ready", Attributes: map[string]string{"priority": "0"}}
+
+	got, err := selector.Pick(context.Background(), "codex", "test-model", cliproxyexecutor.Options{}, []*Auth{blocked, ready})
+	if err != nil {
+		t.Fatalf("Pick() error = %v", err)
+	}
+	if got == nil {
+		t.Fatalf("Pick() auth = nil")
+	}
+	if got.ID != "ready" {
+		t.Fatalf("Pick() auth.ID = %q, want %q", got.ID, "ready")
+	}
+}
+
 func TestRoundRobinSelectorPick_Concurrent(t *testing.T) {
 	selector := &RoundRobinSelector{}
 	auths := []*Auth{

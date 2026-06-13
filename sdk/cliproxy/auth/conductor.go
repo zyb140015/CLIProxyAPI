@@ -3381,6 +3381,36 @@ func nextQuotaCooldown(prevLevel int, disableCooling bool) (time.Duration, int) 
 	return cooldown, prevLevel + 1
 }
 
+// MarkQuotaExceeded records a provider quota state without counting it as a user request.
+func (m *Manager) MarkQuotaExceeded(ctx context.Context, authID, provider, message string, retryAfter *time.Duration) {
+	authID = strings.TrimSpace(authID)
+	if authID == "" || m == nil {
+		return
+	}
+	now := time.Now()
+	err := &Error{
+		Code:       "quota_exceeded",
+		HTTPStatus: http.StatusTooManyRequests,
+		Message:    strings.TrimSpace(message),
+		Retryable:  true,
+	}
+	if err.Message == "" {
+		err.Message = "quota exhausted"
+	}
+
+	var authSnapshot *Auth
+	m.mu.Lock()
+	if auth, ok := m.auths[authID]; ok && auth != nil {
+		applyAuthFailureState(auth, err, retryAfter, now)
+		_ = m.persist(ctx, auth)
+		authSnapshot = auth.Clone()
+	}
+	m.mu.Unlock()
+	if m.scheduler != nil && authSnapshot != nil {
+		m.scheduler.upsertAuth(authSnapshot)
+	}
+}
+
 // List returns all auth entries currently known by the manager.
 func (m *Manager) List() []*Auth {
 	m.mu.RLock()
