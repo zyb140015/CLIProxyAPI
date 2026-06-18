@@ -400,31 +400,41 @@ func TestPatchManagementControlPanelHTMLCurrentStaticAsset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read static management asset: %v", err)
 	}
-	got := string(patchManagementControlPanelHTML(data))
+	got := patchManagementControlPanelHTML(data)
 
+	if managementControlPanelPatchHasDanglingAuthFilesSymbols(got) {
+		t.Fatal("patched static management asset contains dangling auth-files symbols")
+	}
+	gotString := string(got)
 	for _, want := range []string{
 		"cpaHealthyAuth=e=>",
-		"cpaRefreshQuotaAccount=async",
-		"cpaCardQuotaType=",
+		"cpaQuotaConfigForType=e=>",
+		"refreshAllQuota=(0,y.useCallback)(async()=>",
 		"auth_files.quota_refresh_all",
-		"E&&cpaCardQuotaType&&(0,I.jsx)",
+		"auth_files.healthy_filter_only",
+		"auth_files.available_filter_only",
 		"quotaState:quotaState,statusBarCache",
+		"cpaCardQuotaType=dC(n)",
 	} {
-		if !strings.Contains(got, want) {
+		if !strings.Contains(gotString, want) {
 			t.Fatalf("patched static management asset missing %q", want)
 		}
 	}
-	for _, old := range []string{
-		"E&&T&&(0,I.jsx)(GS,{file:n,quotaType:T,disableControls:o})",
-		"E&&T&&(0,I.jsx)(yS,{file:n,quotaType:T,disableControls:o})",
-		"E&&T&&(0,I.jsx)(YS,{file:n,quotaType:T,disableControls:o})",
-		"T=l&&qS(n)===l?l:null,E=!!T&&!y&&!r",
-		"T=l&&xS(n)===l?l:null,E=!!T&&!y&&!r",
-		"T=l&&ZS(n)===l?l:null,E=!!T&&!y&&!r",
-	} {
-		if strings.Contains(got, old) {
-			t.Fatalf("patched static management asset still contains %q", old)
-		}
+}
+
+func TestPatchManagementControlPanelHTMLSkipsIncompleteAuthFilesPatch(t *testing.T) {
+	input := []byte(strings.Join([]string{
+		"[d,f]=(0,y.useState)(!1),[p,m]=(0,y.useState)(!1)",
+		"At=(0,y.useCallback)(e=>{let t=(e||(s===`all`?``:String(s))).trim(),n=new URLSearchParams;t&&n.set(`provider`,t);let r=n.toString();o(`/auth-files/oauth-model-alias${r?`?${r}`:``}`,{state:{fromAuthFiles:!0}})},[s,o]);px(M,`--auth-files-action-bar-height`,k)",
+		"children:[(0,I.jsx)(L,{variant:`secondary`,size:`sm`,onClick:ut,disabled:ie,children:e(`common.refresh`)}),(0,I.jsx)(L,{size:`sm`,onClick:pe,disabled:nt||oe,loading:oe,children:e(`auth_files.upload_button`)})",
+	}, "\n"))
+
+	got := string(patchManagementControlPanelHTML(input))
+	if got != string(input) {
+		t.Fatalf("incomplete auth-files patch should return original HTML\nwant: %s\n got: %s", input, got)
+	}
+	if strings.Contains(got, "refreshAllQuota") || strings.Contains(got, "quotaRefreshing") {
+		t.Fatalf("incomplete auth-files patch left dangling symbols in %q", got)
 	}
 }
 
